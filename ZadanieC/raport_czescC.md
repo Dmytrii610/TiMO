@@ -42,7 +42,6 @@ Poniżej zestawiono główne klasy problemów obsługiwane przez toolbox wraz z 
 
 * **Symboliczne grafy wyrażeń:** Użytkownik definiuje zmienne symboliczne (`SX` lub `MX`) i zapisuje funkcję celu oraz ograniczenia w postaci wyrażeń algebraicznych. CasADi przechowuje pełną strukturę matematyczną obliczeń w postaci skierowanego grafu acyklicznego (DAG), który może być następnie kompilowany do szybkiej funkcji wykonywalnej (`Function`, a nawet generowanego kodu C).
 * **Automatyczne różniczkowanie (AD) jako fundament:** Dzięki znajomości grafu obliczeniowego CasADi wyznacza dokładne gradienty, jakobiany i hesjany (z precyzją maszynową) w sposób całkowicie automatyczny — bez błędów aproksymacji i narzutu czasowego różnic skończonych oraz bez konieczności ręcznego wyprowadzania pochodnych.
-* **Natywne wykrywanie i wykorzystanie rzadkości (sparsity):** Wszystkie macierze w CasADi są z natury **rzadkie**. Analizując graf wyrażeń, CasADi samoczynnie wykrywa wzorzec rzadkości jakobianu i hesjanu i przekazuje go bezpośrednio do solvera — co ma kluczowe znaczenie w dużych problemach o strukturze łańcuchowej (np. w wielokrokowych układach dynamicznych).
 * **Jednolity interfejs do zewnętrznych solverów:** CasADi samo w sobie nie jest jednym solverem, lecz warstwą modelowania i różniczkowania, która łączy się z wyspecjalizowanymi zewnętrznymi solverami numerycznymi — m.in. **IPOPT** (dla NLP) czy **OSQP / qpOASES / qrqp** (dla QP).
 
 CasADi udostępnia dwa główne sposoby budowania zadań optymalizacji:
@@ -62,7 +61,68 @@ Poniżej zestawiono podstawowe elementy CasADi wraz z minimalnymi funkcjami w fo
 | Programowanie kwadratowe (QP) | `qpsol` (`qrqp`) | Rozwiązanie tego samego zadania QP co w `przyklad_quadprog.m` z wykorzystaniem symbolicznego zapisu funkcji celu i ograniczeń. | [`casadi_podstawy/przyklad_qpsol.m`](casadi_podstawy/przyklad_qpsol.m) |
 | NLP — interfejs niskopoziomowy | `nlpsol` (`ipopt`) | Rozwiązanie tego samego zadania NLP co w `przyklad_fmincon.m` przez strukturę `struct('x', x, 'f', f, 'g', g)` i solver IPOPT. | [`casadi_podstawy/przyklad_nlpsol.m`](casadi_podstawy/przyklad_nlpsol.m) |
 | NLP — interfejs wysokopoziomowy | `casadi.Opti` (`ipopt`) | Deklaratywny zapis tego samego zadania NLP (`minimize`, `subject_to`), stanowiący odpowiednik `przyklad_problem_based.m`. | [`casadi_podstawy/przyklad_opti.m`](casadi_podstawy/przyklad_opti.m) |
-| Automatyczne wykrywanie rzadkości | `jacobian`, `sparsity` | Demonstracja automatycznego rozpoznania pasmowej struktury jakobianu dla łańcucha zależności $g_k(x) = x_{k+1} - x_k^2$. | [`casadi_podstawy/przyklad_rzadkosc.m`](casadi_podstawy/przyklad_rzadkosc.m) |
 
-Porównanie [`casadi_podstawy/przyklad_nlpsol.m`](casadi_podstawy/przyklad_nlpsol.m) i [`casadi_podstawy/przyklad_opti.m`](casadi_podstawy/przyklad_opti.m) z ich odpowiednikami w [`matlab_podstawy/`](matlab_podstawy/) pokazuje różnicę w zapisie, natomiast [`przyklad_wyrazenia_i_ad.m`](casadi_podstawy/przyklad_wyrazenia_i_ad.m) oraz [`przyklad_rzadkosc.m`](casadi_podstawy/przyklad_rzadkosc.m) uwypuklają mechanizmy (AD i automatyczną analizę rzadkości), które odróżniają CasADi od klasycznych solverów numerycznych.
+Porównanie [`casadi_podstawy/przyklad_nlpsol.m`](casadi_podstawy/przyklad_nlpsol.m) i [`casadi_podstawy/przyklad_opti.m`](casadi_podstawy/przyklad_opti.m) z ich odpowiednikami w [`matlab_podstawy/`](matlab_podstawy/) pokazuje różnicę w zapisie, natomiast [`przyklad_wyrazenia_i_ad.m`](casadi_podstawy/przyklad_wyrazenia_i_ad.m) uwypukla mechanizm automatycznego różniczkowania (AD), który odróżnia CasADi od klasycznych solverów numerycznych.
+
+---
+
+## 3. Testy i porównanie narzędzi dla dyskretnych układów dynamicznych (Grupa 4)
+
+Zadania optymalizacji dla układów dynamicznych dyskretnych w czasie opisuje się równaniem różnicowym $x_{k+1} = f(x_k, u_k)$ dla kroków $k = 0, \dots, N-1$, z zadanym stanem początkowym $x_0$, ograniczeniami na stan i sterowanie oraz wskaźnikiem jakości $J(x, u)$. W obu narzędziach zastosowano sformułowanie **Direct Multiple Shooting**, w którym zmiennymi decyzyjnymi są jednocześnie stany $x_0, \dots, x_N$ i sterowania $u_0, \dots, u_{N-1}$, a równania dynamiki stanowią ograniczenia równościowe.
+
+### 3.1. Wybrane problemy testowe
+
+Do bezpośredniego porównania **MATLAB Optimization Toolbox** oraz **CasADi** wybrano dwa reprezentatywne układy dyskretne — liniowy (prowadzący do wypukłego zadania QP) oraz nieliniowy (prowadzący do niewypukłego zadania NLP). Każda kombinacja problemu i narzędzia została zaimplementowana w osobnym pliku w folderze [`testy_dynamiczne/`](testy_dynamiczne/):
+
+#### Problem 1 – Układ liniowy: dyskretny oscylator tłumiony (masa–sprężyna–tłumik)
+* **Równanie różnicowe** ($T_s = 0{,}1\text{ s}$, wektor stanu $x_k = [p_k,\; v_k]^T$, sterowanie $u_k$):
+  $$x_{k+1} = \begin{bmatrix} 1 & 0{,}1 \\ -0{,}1 & 0{,}98 \end{bmatrix} x_k + \begin{bmatrix} 0 \\ 0{,}1 \end{bmatrix} u_k$$
+* **Stan początkowy i horyzont:** $x_0 = [2{,}0;\; 0{,}0]^T$, $N = 50$ ($5{,}0\text{ s}$).
+* **Funkcja celu (kwadratowa):**
+  $$J = \sum_{k=0}^{N-1} \left( 10\,p_k^2 + v_k^2 + 0{,}5\,u_k^2 \right) + 50\,p_N^2 + 10\,v_N^2$$
+* **Ograniczenia:** $|v_k| \le 1{,}5$, $|u_k| \le 1{,}5$ oraz równania dynamiki w każdym kroku.
+* **Implementacje:** [`testy_dynamiczne/liniowy_matlab.m`](testy_dynamiczne/liniowy_matlab.m) (`quadprog`) oraz [`testy_dynamiczne/liniowy_casadi.m`](testy_dynamiczne/liniowy_casadi.m) (`qpsol` + `qrqp`).
+
+#### Problem 2 – Układ nieliniowy: dyskretny model drapieżnik–ofiara z kontrolowanym odłowem
+* **Równania różnicowe (dyskretne z natury — krok $k$ oznacza kolejny sezon/pokolenie, stan $x_k = [x_{1,k},\; x_{2,k}]^T$, gdzie $x_1$ to populacja ofiar, $x_2$ to populacja drapieżników, a $u_k$ to kontrolowany odłów ofiar):**
+  $$x_{1,k+1} = x_{1,k} + 0{,}6\,x_{1,k}\!\left(1 - \frac{x_{1,k}}{10}\right) - 0{,}15\,x_{1,k}x_{2,k} - u_k$$
+  $$x_{2,k+1} = 0{,}75\,x_{2,k} + 0{,}05\,x_{1,k}x_{2,k}$$
+  Układ zawiera nieliniowy człon wzrostu logistycznego ($x_{1,k}^2$) oraz dwuliniowe sprzężenie między populacjami ($x_{1,k}x_{2,k}$) i nie wymaga żadnej dyskretyzacji modelu ciągłego.
+* **Stan początkowy, cel i horyzont:** $x_0 = [8{,}0;\; 0{,}8]^T$, docelowy stan równowagi ekosystemu $x_{\text{ref}} = [5{,}0;\; 1{,}5]^T$, horyzont $N = 60$ sezonów.
+* **Funkcja celu:**
+  $$J = \sum_{k=0}^{N-1} \left( 10(x_{1,k} - 5)^2 + 20(x_{2,k} - 1{,}5)^2 + 2\,u_k^2 \right) + 100(x_{1,N} - 5)^2 + 200(x_{2,N} - 1{,}5)^2$$
+* **Ograniczenia:** ochrona przed wymarciem gatunków ($x_{1,k} \ge 0{,}5$, $x_{2,k} \ge 0{,}2$), nieujemny i ograniczony odłów ($0 \le u_k \le 1{,}5$) oraz równania różnicowe populacji w każdym sezonie.
+* **Implementacje:** [`testy_dynamiczne/nieliniowy_matlab.m`](testy_dynamiczne/nieliniowy_matlab.m) (`fmincon`) oraz [`testy_dynamiczne/nieliniowy_casadi.m`](testy_dynamiczne/nieliniowy_casadi.m) (`casadi.Opti` + `ipopt`).
+
+---
+
+### 3.2. Porównanie narzędzi w Problemie 1 (układ liniowy – QP)
+
+* **Jakość rozwiązania:** Ponieważ problem jest ściśle wypukłym zadaniem programowania kwadratowego (QP), oba narzędzia (`quadprog` oraz `qpsol`/`qrqp`) znajdują to samo **minimum globalne** — identyczną trajektorię stanu $x_k$, sterowanie $u_k$ oraz wartość wskaźnika jakości $J^*$, z błędem spełnienia równań dynamiki na poziomie precyzji maszynowej ($\sim 10^{-15}$).
+* **Wygoda implementacji:**
+  * W **MATLAB Optimization Toolbox** (`liniowy_matlab.m`) konieczne jest ręczne złożenie blokowo-diagonalnej macierzy kosztu $H$ oraz rzadkiej macierzy ograniczeń równościowych $A_{\text{eq}}$ wraz z indeksowaniem pozycji zmiennych $x_k$ i $u_k$ w jednym wektorze $z$. Przy zmianie struktury modelu wymaga to ręcznej modyfikacji indeksów.
+  * W **CasADi** (`liniowy_casadi.m`) dynamika zapisywana jest naturalnie w pętli `X(:, k+1) - (A*X(:, k) + B*U(:, k))`, a macierze zadania QP są wyodrębniane automatycznie z grafu symbolicznego.
+* **Wydajność:** Dla małych i średnich horyzontów ($N \approx 20\text{–}100$) `quadprog` działa bezpośrednio na macierzach w pamięci bez fazy budowania grafu symbolicznego, osiągając czasy rzędu pojedynczych milisekund. CasADi ma niewielki jednorazowy narzut budowy solvera (`czas_budowy`), lecz samo rozwiązanie (`czas_rozw`) jest również milisekundowe — co szczególnie procentuje w sterowaniu MPC, gdy ten sam solver wywołuje się wielokrotnie w pętli.
+
+---
+
+### 3.3. Porównanie narzędzi w Problemie 2 (układ nieliniowy – NLP)
+
+* **Różniczkowanie i skalowanie z horyzontem $N$:** Tu uwidacznia się zasadnicza różnica paradygmatów opisanych w rozdziałach 1 i 2. Dla $N = 60$ sezonów zadanie ma $3N + 2 = 182$ zmienne decyzyjne oraz $2N = 120$ nieliniowych ograniczeń równościowych (z równaniami populacji).
+  * W **MATLAB Optimization Toolbox** (`nieliniowy_matlab.m`) solver `fmincon` traktuje funkcję celu i `ograniczenia_dynamiki` jako czarną skrzynkę i domyślnie przybliża jakobian ograniczeń różnicami skończonymi. Każda iteracja wymaga setek wywołań funkcji ograniczeń (`output.funcCount` rośnie szybko wraz z $N$), a bez ręcznego dostarczenia analitycznego, rzadkiego jakobianu czas obliczeń rośnie wielomianowo z długością horyzontu $N$.
+  * W **CasADi** (`nieliniowy_casadi.m`) symboliczny zapis równań różnicowych pozwala na automatyczne wyznaczenie dokładnego gradientu, rzadkiego jakobianu ograniczeń oraz rzadkiego hesjanu lagranżjanu metodą AD. Solver **IPOPT** bezpośrednio wykorzystuje tę strukturę rzadką, dzięki czemu zbiega w kilkunastu–kilkudziesięciu iteracjach w ułamku sekundy, a czas obliczeń skaluje się niemal liniowo z $N$.
+* **Czytelność kodu:** Zapis w `casadi.Opti` (`opti.subject_to(X(:, k+1) == krok_populacji(...))`) jest znacznie krótszy i mniej podatny na błędy indeksowania niż ręczne pakowanie i rozpakowywanie wektora `z` przez `reshape` w `fmincon`.
+
+---
+
+### 3.4. Podsumowanie i wybór najlepszych narzędzi (Grupa 4)
+
+| Kryterium | Układ liniowy (QP) | Układ nieliniowy (NLP) |
+| :--- | :--- | :--- |
+| **MATLAB Optimization Toolbox** | `quadprog` — bardzo szybki, globalnie optymalny, brak zewnętrznych zależności; wymaga ręcznego składania macierzy $H, A_{\text{eq}}$. | `fmincon` — akceptowalny dla krótkich horyzontów $N$, ale wolny dla dużych $N$ z powodu różnic skończonych i gęstej algebry liniowej. |
+| **CasADi** | `qpsol` (`qrqp` / `OSQP`) — identyczny wynik globalny, czytelniejszy zapis dynamiki, świetny do wielokrotnego wywoływania (MPC). | `Opti` / `nlpsol` + `IPOPT` — **zdecydowanie szybszy i lepiej skalujący się** dzięki dokładnemu AD i rzadkości jakobianu/hesjanu. |
+| **Rekomendowane narzędzie** | **MATLAB `quadprog`** (proste zadania offline w MATLAB-ie) lub **CasADi + `OSQP`/`qrqp`** (sterowanie MPC i częste zmiany modelu). | **CasADi + `IPOPT`** (jednoznaczny zwycięzca dla nieliniowych dyskretnych układów dynamicznych). |
+
+**Wniosek końcowy dla Grupy 4:** Do optymalizacji **liniowych** układów dyskretnych z kwadratową funkcją celu w pełni wystarczający i bardzo wydajny jest **`quadprog`** z MATLAB Optimization Toolbox. Natomiast dla **nieliniowych** układów opisanych równaniami różnicowymi (szczególnie przy dłuższym horyzoncie $N$, ograniczeniach stanu lub wymaganiach czasu rzeczywistego) zdecydowanie najlepszym narzędziem jest **CasADi w połączeniu z solverem IPOPT**, które łączy czytelność zapisu z dokładnym automatycznym różniczkowaniem i pełnym wykorzystaniem rzadkiej struktury problemu.
+
 
